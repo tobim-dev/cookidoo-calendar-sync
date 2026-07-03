@@ -1,0 +1,89 @@
+from datetime import date, time, timedelta
+from zoneinfo import ZoneInfo
+
+from cookidoo_calendar_sync.planner import PlannedRecipe, plan_day, recipe_duration
+
+TZ = ZoneInfo("Europe/Berlin")
+SERVE = time(18, 0)
+
+
+def _recipe(recipe_id: str = "r1", name: str = "Testrezept", seconds: int | None = 2700):
+    return PlannedRecipe(
+        id=recipe_id,
+        name=name,
+        total_time_seconds=seconds,
+        url=f"https://cookidoo.de/recipes/recipe/de-DE/{recipe_id}",
+    )
+
+
+def _plan(recipes, **overrides):
+    kwargs = dict(
+        serve_time=SERVE,
+        tz=TZ,
+        default_minutes=30,
+        round_to_minutes=5,
+        title_prefix="🍳 ",
+    )
+    kwargs.update(overrides)
+    return plan_day(date(2026, 7, 3), recipes, **kwargs)
+
+
+def test_single_recipe_ends_at_serve_time():
+    events = _plan([_recipe(seconds=45 * 60)])
+    assert len(events) == 1
+    assert events[0].end.hour == 18 and events[0].end.minute == 0
+    assert events[0].start.hour == 17 and events[0].start.minute == 15
+    assert events[0].start.tzinfo is TZ
+
+
+def test_two_recipes_are_sequential_and_last_ends_at_serve_time():
+    main_course = _recipe("r1", "Hauptgericht", 45 * 60)
+    dessert = _recipe("r2", "Dessert", 30 * 60)
+    events = _plan([main_course, dessert])
+    assert len(events) == 2
+    # Erstes Rezept beginnt 75 Minuten vor der Servierzeit.
+    assert events[0].start.strftime("%H:%M") == "16:45"
+    assert events[0].end == events[1].start
+    assert events[1].end.strftime("%H:%M") == "18:00"
+
+
+def test_missing_total_time_uses_default_duration():
+    events = _plan([_recipe(seconds=None)], default_minutes=40)
+    duration = events[0].end - events[0].start
+    assert duration == timedelta(minutes=40)
+
+
+def test_duration_rounds_up_to_grid():
+    assert recipe_duration(
+        _recipe(seconds=47 * 60), default_minutes=30, round_to_minutes=5
+    ) == timedelta(minutes=50)
+    assert recipe_duration(
+        _recipe(seconds=3720), default_minutes=30, round_to_minutes=5
+    ) == timedelta(minutes=65)
+    assert recipe_duration(
+        _recipe(seconds=47 * 60), default_minutes=30, round_to_minutes=1
+    ) == timedelta(minutes=47)
+
+
+def test_duplicate_recipes_get_distinct_sync_ids():
+    events = _plan([_recipe("r1"), _recipe("r1")])
+    assert events[0].sync_id == "2026-07-03:r1"
+    assert events[1].sync_id == "2026-07-03:r1:2"
+
+
+def test_summary_and_description():
+    events = _plan([_recipe(name="Linsencurry", seconds=45 * 60)])
+    assert events[0].summary == "🍳 Linsencurry"
+    assert "https://cookidoo.de/recipes/recipe/de-DE/r1" in events[0].description
+    assert "45 Min." in events[0].description
+    assert "18:00 Uhr" in events[0].description
+
+
+def test_custom_serve_time():
+    events = _plan([_recipe(seconds=30 * 60)], serve_time=time(12, 30))
+    assert events[0].end.strftime("%H:%M") == "12:30"
+    assert events[0].start.strftime("%H:%M") == "12:00"
+
+
+def test_empty_day_produces_no_events():
+    assert _plan([]) == []

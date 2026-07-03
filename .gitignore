@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets & lokale Daten
+.env
+data/
+service-account*.json
+cookies.json
+.cookies
