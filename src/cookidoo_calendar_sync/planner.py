@@ -16,6 +16,8 @@ class PlannedRecipe:
     name: str
     total_time_seconds: int | None
     url: str | None
+    # Formatierte Kalorienangabe, z.B. "360 kcal pro Portion".
+    calories: str | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,8 @@ def _build_description(recipe: PlannedRecipe, duration: timedelta, serve_at: dat
     if recipe.url:
         lines.append(f"Rezept: {recipe.url}")
     lines.append(f"Eingeplante Dauer: {int(duration.total_seconds() // 60)} Min.")
+    if recipe.calories:
+        lines.append(f"Kalorien: {recipe.calories}")
     lines.append(f"Servieren: {serve_at.strftime('%H:%M')} Uhr")
     lines.append("")
     lines.append("Automatisch geplant von cookidoo-calendar-sync.")

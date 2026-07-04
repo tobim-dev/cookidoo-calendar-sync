@@ -7,12 +7,18 @@ TZ = ZoneInfo("Europe/Berlin")
 SERVE = time(18, 0)
 
 
-def _recipe(recipe_id: str = "r1", name: str = "Testrezept", seconds: int | None = 2700):
+def _recipe(
+    recipe_id: str = "r1",
+    name: str = "Testrezept",
+    seconds: int | None = 2700,
+    calories: str | None = None,
+):
     return PlannedRecipe(
         id=recipe_id,
         name=name,
         total_time_seconds=seconds,
         url=f"https://cookidoo.de/recipes/recipe/de-DE/{recipe_id}",
+        calories=calories,
     )
 
 
@@ -77,6 +83,12 @@ def test_summary_and_description():
     assert "https://cookidoo.de/recipes/recipe/de-DE/r1" in events[0].description
     assert "45 Min." in events[0].description
     assert "18:00 Uhr" in events[0].description
+    assert "Kalorien" not in events[0].description
+
+
+def test_description_includes_calories_when_available():
+    events = _plan([_recipe(calories="360 kcal pro Portion")])
+    assert "Kalorien: 360 kcal pro Portion" in events[0].description
 
 
 def test_custom_serve_time():

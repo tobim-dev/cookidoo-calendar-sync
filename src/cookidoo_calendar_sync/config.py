@@ -74,6 +74,7 @@ class Config:
     run_once: bool
     default_recipe_duration_minutes: int
     round_to_minutes: int
+    include_calories: bool
     event_title_prefix: str
     cookie_file: str
     heartbeat_file: str
@@ -109,6 +110,7 @@ def load_config() -> Config:
         run_once=_get_bool("RUN_ONCE", False),
         default_recipe_duration_minutes=_get_int("DEFAULT_RECIPE_DURATION_MINUTES", 30, minimum=5),
         round_to_minutes=_get_int("ROUND_TO_MINUTES", 5, minimum=1),
+        include_calories=_get_bool("INCLUDE_CALORIES", True),
         event_title_prefix=os.environ.get("EVENT_TITLE_PREFIX", "🍳 "),
         cookie_file=_get("COOKIE_FILE", "/data/cookies.json"),
         heartbeat_file=_get("HEARTBEAT_FILE", "/data/heartbeat"),

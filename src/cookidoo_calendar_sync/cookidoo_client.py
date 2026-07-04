@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -52,13 +54,20 @@ async def fetch_meal_plan(cfg: Config, today: date) -> dict[date, list[PlannedRe
         plan: dict[date, list[PlannedRecipe]] = {}
         reference = today
         while reference <= end:
-            calendar_days = await _get_week(cookidoo, cfg.cookie_file, reference)
+            calendar_days = await _with_relogin(
+                cookidoo,
+                cfg.cookie_file,
+                lambda ref=reference: cookidoo.get_recipes_in_calendar_week(ref),
+            )
             for calendar_day in calendar_days:
                 day = _parse_day_date(calendar_day)
                 if day is None or not today <= day <= end:
                     continue
                 plan[day] = [_to_planned_recipe(recipe) for recipe in calendar_day.recipes]
             reference += timedelta(days=7)
+
+        if cfg.include_calories:
+            await _add_calories(cookidoo, cfg.cookie_file, plan)
         return plan
 
 
@@ -73,15 +82,70 @@ def _restore_session(cookidoo: Cookidoo, cookie_file: str) -> None:
         log.warning("Cookie-Datei %s unlesbar, es wird neu eingeloggt", path)
 
 
-async def _get_week(cookidoo: Cookidoo, cookie_file: str, reference: date) -> list:
-    """Holt eine Kalenderwoche und loggt sich bei abgelaufener Session einmalig neu ein."""
+async def _with_relogin[T](
+    cookidoo: Cookidoo, cookie_file: str, call: Callable[[], Awaitable[T]]
+) -> T:
+    """Führt einen API-Aufruf aus und loggt sich bei abgelaufener Session einmalig neu ein."""
     try:
-        return await cookidoo.get_recipes_in_calendar_week(reference)
+        return await call()
     except CookidooAuthException:
         log.info("Cookidoo-Session abgelaufen, melde mich neu an")
         await cookidoo.login()
         _persist_session(cookidoo, cookie_file)
-        return await cookidoo.get_recipes_in_calendar_week(reference)
+        return await call()
+
+
+async def _add_calories(
+    cookidoo: Cookidoo, cookie_file: str, plan: dict[date, list[PlannedRecipe]]
+) -> None:
+    """Reichert alle Rezepte des Plans um Kalorienangaben aus den Rezeptdetails an.
+
+    Kalorien sind eine Zusatzinfo: Schlägt ein Detail-Abruf fehl (z.B. bei
+    eigenen Rezepten), läuft der Sync ohne Kalorienangabe weiter.
+    """
+    cache: dict[str, str | None] = {}
+    for day, recipes in plan.items():
+        enriched: list[PlannedRecipe] = []
+        for recipe in recipes:
+            if recipe.id not in cache:
+                cache[recipe.id] = await _fetch_calories(cookidoo, cookie_file, recipe.id)
+            enriched.append(replace(recipe, calories=cache[recipe.id]))
+        plan[day] = enriched
+
+
+async def _fetch_calories(cookidoo: Cookidoo, cookie_file: str, recipe_id: str) -> str | None:
+    try:
+        details = await _with_relogin(
+            cookidoo, cookie_file, lambda: cookidoo.get_recipe_details(recipe_id)
+        )
+    except Exception:
+        log.warning("Rezeptdetails für %s nicht ladbar, Event ohne Kalorienangabe", recipe_id)
+        return None
+    return extract_calories_per_portion(details)
+
+
+def extract_calories_per_portion(details) -> str | None:
+    """Sucht den kcal-Wert in den Nährwertgruppen eines Rezepts.
+
+    Cookidoo liefert Nährwerte je Bezugsmenge (z.B. "1 Portion") als Liste von
+    Einträgen mit `type`/`unittype` (kJ, kcal, g, ...). Zurückgegeben wird z.B.
+    "360 kcal pro Portion".
+    """
+    for group in getattr(details, "nutrition_groups", None) or []:
+        for recipe_nutrition in getattr(group, "recipe_nutritions", None) or []:
+            for nutrition in getattr(recipe_nutrition, "nutritions", None) or []:
+                kind = f"{getattr(nutrition, 'type', '')} {getattr(nutrition, 'unittype', '')}"
+                if "kcal" not in kind.lower():
+                    continue
+                try:
+                    kcal = round(float(nutrition.number))
+                except (TypeError, ValueError):
+                    continue
+                quantity = getattr(recipe_nutrition, "quantity", None) or 1
+                unit = (getattr(recipe_nutrition, "unit_notation", "") or "").strip() or "Portion"
+                reference = f"pro {unit}" if quantity == 1 else f"pro {quantity} {unit}"
+                return f"{kcal} kcal {reference}"
+    return None
 
 
 def _persist_session(cookidoo: Cookidoo, cookie_file: str) -> None:
