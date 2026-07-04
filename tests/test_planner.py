@@ -12,6 +12,7 @@ def _recipe(
     name: str = "Testrezept",
     seconds: int | None = 2700,
     calories: str | None = None,
+    servings: int | None = None,
 ):
     return PlannedRecipe(
         id=recipe_id,
@@ -19,6 +20,7 @@ def _recipe(
         total_time_seconds=seconds,
         url=f"https://cookidoo.de/recipes/recipe/de-DE/{recipe_id}",
         calories=calories,
+        servings=servings,
     )
 
 
@@ -89,6 +91,19 @@ def test_summary_and_description():
 def test_description_includes_calories_when_available():
     events = _plan([_recipe(calories="360 kcal pro Portion")])
     assert "Kalorien: 360 kcal pro Portion" in events[0].description
+
+
+def test_description_includes_servings_when_available():
+    events = _plan([_recipe(calories="360 kcal pro Portion", servings=4)])
+    description = events[0].description
+    assert "Portionen: 4" in description
+    # Portionen stehen vor den Kalorien.
+    assert description.index("Portionen:") < description.index("Kalorien:")
+
+
+def test_description_omits_servings_when_missing():
+    events = _plan([_recipe()])
+    assert "Portionen" not in events[0].description
 
 
 def test_custom_serve_time():

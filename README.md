@@ -23,11 +23,12 @@ RAM) und eignet sich damit ideal für einen Unraid-Server.
   auch im Kalender gelöscht. **Manuell erstellte Termine bleiben unberührt.**
 - **Zeitplanung**: Die Gesamtdauer jedes Rezepts kommt aus Cookidoo. Rezepte
   ohne Zeitangabe bekommen eine Standarddauer (30 Min., konfigurierbar).
-- **Kalorien**: Die Event-Beschreibung enthält die Kalorien je Portion aus den
-  Cookidoo-Nährwertangaben (z.B. „Kalorien: 360 kcal pro Portion"). Dafür wird
-  je Rezept einmalig ein Detail-Abruf gemacht; abschaltbar über
-  `INCLUDE_CALORIES=false`. Rezepte ohne Nährwertangaben (z.B. eigene Rezepte)
-  bleiben einfach ohne Kalorienzeile.
+- **Portionen & Kalorien**: Die Event-Beschreibung enthält die Portionsanzahl
+  und die Kalorien je Portion aus den Cookidoo-Rezeptdetails (z.B.
+  „Portionen: 4" / „Kalorien: 360 kcal pro Portion"). Dafür wird je Rezept
+  einmalig ein Detail-Abruf gemacht; einzeln abschaltbar über
+  `INCLUDE_SERVINGS=false` bzw. `INCLUDE_CALORIES=false`. Rezepte ohne diese
+  Angaben (z.B. eigene Rezepte) bleiben einfach ohne die jeweilige Zeile.
 - **Zuverlässigkeit**: Läuft standardmäßig alle 6 Stunden. Schlägt ein Lauf
   fehl (z.B. Cookidoo nicht erreichbar), wird nach 30 Minuten erneut versucht.
   Ein Docker-Healthcheck meldet den Container als `unhealthy`, wenn der letzte
@@ -94,6 +95,7 @@ Alternativ mit `RUN_ONCE=true` als kurzlebiger Container, den das Unraid-Plugin
 | `DEFAULT_RECIPE_DURATION_MINUTES` | | `30` | Dauer für Rezepte ohne Zeitangabe |
 | `ROUND_TO_MINUTES` | | `5` | Rundung der Rezeptdauer aufs Minutenraster |
 | `INCLUDE_CALORIES` | | `true` | Kalorien je Portion in die Event-Beschreibung übernehmen |
+| `INCLUDE_SERVINGS` | | `true` | Portionsanzahl in die Event-Beschreibung übernehmen |
 | `EVENT_TITLE_PREFIX` | | `🍳 ` | Präfix im Event-Titel |
 | `COOKIE_FILE` | | `/data/cookies.json` | Gespeicherte Cookidoo-Session |
 | `HEARTBEAT_FILE` | | `/data/heartbeat` | Zeitstempel des letzten erfolgreichen Syncs |

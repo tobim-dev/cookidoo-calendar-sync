@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
-from cookidoo_calendar_sync.cookidoo_client import extract_calories_per_portion
+from cookidoo_calendar_sync.cookidoo_client import (
+    extract_calories_per_portion,
+    extract_servings,
+)
 
 
 def _details(nutritions, quantity=1, unit_notation="Portion"):
@@ -52,3 +55,11 @@ def test_no_kcal_entry_returns_none():
 def test_no_nutrition_groups_returns_none():
     assert extract_calories_per_portion(SimpleNamespace(nutrition_groups=[])) is None
     assert extract_calories_per_portion(SimpleNamespace(nutrition_groups=None)) is None
+
+
+def test_extract_servings():
+    assert extract_servings(SimpleNamespace(serving_size=4)) == 4
+    # Die Bibliothek liefert 0, wenn Cookidoo keine Angabe hat.
+    assert extract_servings(SimpleNamespace(serving_size=0)) is None
+    assert extract_servings(SimpleNamespace(serving_size=None)) is None
+    assert extract_servings(SimpleNamespace()) is None

@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import aiohttp
 from cookidoo_api import (
@@ -66,8 +67,14 @@ async def fetch_meal_plan(cfg: Config, today: date) -> dict[date, list[PlannedRe
                 plan[day] = [_to_planned_recipe(recipe) for recipe in calendar_day.recipes]
             reference += timedelta(days=7)
 
-        if cfg.include_calories:
-            await _add_calories(cookidoo, cfg.cookie_file, plan)
+        if cfg.include_calories or cfg.include_servings:
+            await _add_recipe_details(
+                cookidoo,
+                cfg.cookie_file,
+                plan,
+                include_calories=cfg.include_calories,
+                include_servings=cfg.include_servings,
+            )
         return plan
 
 
@@ -95,33 +102,62 @@ async def _with_relogin[T](
         return await call()
 
 
-async def _add_calories(
-    cookidoo: Cookidoo, cookie_file: str, plan: dict[date, list[PlannedRecipe]]
-) -> None:
-    """Reichert alle Rezepte des Plans um Kalorienangaben aus den Rezeptdetails an.
+class _RecipeExtras(NamedTuple):
+    calories: str | None
+    servings: int | None
 
-    Kalorien sind eine Zusatzinfo: Schlägt ein Detail-Abruf fehl (z.B. bei
-    eigenen Rezepten), läuft der Sync ohne Kalorienangabe weiter.
+
+async def _add_recipe_details(
+    cookidoo: Cookidoo,
+    cookie_file: str,
+    plan: dict[date, list[PlannedRecipe]],
+    *,
+    include_calories: bool,
+    include_servings: bool,
+) -> None:
+    """Reichert alle Rezepte des Plans um Angaben aus den Rezeptdetails an.
+
+    Kalorien und Portionen sind Zusatzinfos: Schlägt ein Detail-Abruf fehl
+    (z.B. bei eigenen Rezepten), läuft der Sync ohne diese Angaben weiter.
     """
-    cache: dict[str, str | None] = {}
+    cache: dict[str, _RecipeExtras] = {}
     for day, recipes in plan.items():
         enriched: list[PlannedRecipe] = []
         for recipe in recipes:
             if recipe.id not in cache:
-                cache[recipe.id] = await _fetch_calories(cookidoo, cookie_file, recipe.id)
-            enriched.append(replace(recipe, calories=cache[recipe.id]))
+                cache[recipe.id] = await _fetch_extras(cookidoo, cookie_file, recipe.id)
+            extras = cache[recipe.id]
+            enriched.append(
+                replace(
+                    recipe,
+                    calories=extras.calories if include_calories else None,
+                    servings=extras.servings if include_servings else None,
+                )
+            )
         plan[day] = enriched
 
 
-async def _fetch_calories(cookidoo: Cookidoo, cookie_file: str, recipe_id: str) -> str | None:
+async def _fetch_extras(cookidoo: Cookidoo, cookie_file: str, recipe_id: str) -> _RecipeExtras:
     try:
         details = await _with_relogin(
             cookidoo, cookie_file, lambda: cookidoo.get_recipe_details(recipe_id)
         )
     except Exception:
-        log.warning("Rezeptdetails für %s nicht ladbar, Event ohne Kalorienangabe", recipe_id)
+        log.warning(
+            "Rezeptdetails für %s nicht ladbar, Event ohne Kalorien-/Portionsangabe", recipe_id
+        )
+        return _RecipeExtras(None, None)
+    return _RecipeExtras(extract_calories_per_portion(details), extract_servings(details))
+
+
+def extract_servings(details) -> int | None:
+    """Liest die Portionsanzahl (`serving_size`) aus den Rezeptdetails."""
+    raw = getattr(details, "serving_size", None)
+    try:
+        servings = int(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
         return None
-    return extract_calories_per_portion(details)
+    return servings if servings > 0 else None
 
 
 def extract_calories_per_portion(details) -> str | None:

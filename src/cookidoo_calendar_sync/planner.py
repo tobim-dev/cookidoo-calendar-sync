@@ -18,6 +18,8 @@ class PlannedRecipe:
     url: str | None
     # Formatierte Kalorienangabe, z.B. "360 kcal pro Portion".
     calories: str | None = None
+    # Anzahl der Portionen laut Rezept, z.B. 4.
+    servings: int | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,8 @@ def _build_description(recipe: PlannedRecipe, duration: timedelta, serve_at: dat
     if recipe.url:
         lines.append(f"Rezept: {recipe.url}")
     lines.append(f"Eingeplante Dauer: {int(duration.total_seconds() // 60)} Min.")
+    if recipe.servings:
+        lines.append(f"Portionen: {recipe.servings}")
     if recipe.calories:
         lines.append(f"Kalorien: {recipe.calories}")
     lines.append(f"Servieren: {serve_at.strftime('%H:%M')} Uhr")
