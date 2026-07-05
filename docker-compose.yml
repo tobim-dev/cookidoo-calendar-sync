@@ -1,7 +1,7 @@
 services:
   cookidoo-calendar-sync:
-    # Nach dem ersten CI-Lauf verfügbar; <github-user> durch deinen GitHub-Namen ersetzen.
-    image: ghcr.io/<github-user>/cookidoo-calendar-sync:latest
+    # Wird von der CI-Pipeline nach jedem Push auf main gebaut.
+    image: ghcr.io/tobim-dev/cookidoo-calendar-sync:latest
     container_name: cookidoo-calendar-sync
     restart: unless-stopped
     env_file: .env

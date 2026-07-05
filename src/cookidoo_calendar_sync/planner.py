@@ -9,6 +9,25 @@ from zoneinfo import ZoneInfo
 
 
 @dataclass(frozen=True)
+class PortionNutrition:
+    """Nährwerte je Bezugsmenge (i.d.R. eine Portion) laut Cookidoo."""
+
+    kcal: float
+    carb_g: float | None
+    protein_g: float | None
+    fat_g: float | None
+    # Bezugsmenge, z.B. "pro Portion" oder "pro 2 Stück".
+    reference: str
+    # Anzahl Einheiten der Bezugsmenge (2 bei "pro 2 Stück"); für die Umrechnung
+    # auf eine einzelne Portion/Einheit.
+    quantity: int = 1
+
+    @property
+    def calories_text(self) -> str:
+        return f"{round(self.kcal)} kcal {self.reference}"
+
+
+@dataclass(frozen=True)
 class PlannedRecipe:
     """Ein Rezept aus dem Cookidoo-Wochenplan, entkoppelt von den Bibliothekstypen."""
 
@@ -16,8 +35,8 @@ class PlannedRecipe:
     name: str
     total_time_seconds: int | None
     url: str | None
-    # Formatierte Kalorienangabe, z.B. "360 kcal pro Portion".
-    calories: str | None = None
+    # Nährwerte je Portion, sofern Cookidoo sie liefert.
+    nutrition: PortionNutrition | None = None
     # Anzahl der Portionen laut Rezept, z.B. 4.
     servings: int | None = None
 
@@ -53,6 +72,8 @@ def plan_day(
     default_minutes: int,
     round_to_minutes: int,
     title_prefix: str,
+    show_servings: bool = True,
+    show_calories: bool = True,
 ) -> list[PlannedEvent]:
     """Plant alle Rezepte eines Tages sequentiell rückwärts ab der Servierzeit.
 
@@ -80,7 +101,13 @@ def plan_day(
             PlannedEvent(
                 sync_id=sync_id,
                 summary=f"{title_prefix}{recipe.name}",
-                description=_build_description(recipe, duration, serve_at),
+                description=_build_description(
+                    recipe,
+                    duration,
+                    serve_at,
+                    show_servings=show_servings,
+                    show_calories=show_calories,
+                ),
                 start=start,
                 end=end,
             )
@@ -89,15 +116,22 @@ def plan_day(
     return events
 
 
-def _build_description(recipe: PlannedRecipe, duration: timedelta, serve_at: datetime) -> str:
+def _build_description(
+    recipe: PlannedRecipe,
+    duration: timedelta,
+    serve_at: datetime,
+    *,
+    show_servings: bool,
+    show_calories: bool,
+) -> str:
     lines = []
     if recipe.url:
         lines.append(f"Rezept: {recipe.url}")
     lines.append(f"Eingeplante Dauer: {int(duration.total_seconds() // 60)} Min.")
-    if recipe.servings:
+    if show_servings and recipe.servings:
         lines.append(f"Portionen: {recipe.servings}")
-    if recipe.calories:
-        lines.append(f"Kalorien: {recipe.calories}")
+    if show_calories and recipe.nutrition:
+        lines.append(f"Kalorien: {recipe.nutrition.calories_text}")
     lines.append(f"Servieren: {serve_at.strftime('%H:%M')} Uhr")
     lines.append("")
     lines.append("Automatisch geplant von cookidoo-calendar-sync.")

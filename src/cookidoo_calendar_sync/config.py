@@ -80,10 +80,18 @@ class Config:
     cookie_file: str
     heartbeat_file: str
     log_level: str
+    yazio_web_url: str
+    yazio_web_token: str
+    yazio_daytime: str
+    yazio_portion_divisor: float
 
     @property
     def timezone_name(self) -> str:
         return str(self.timezone)
+
+    @property
+    def yazio_enabled(self) -> bool:
+        return bool(self.yazio_web_url)
 
 
 def load_config() -> Config:
@@ -93,6 +101,17 @@ def load_config() -> Config:
         timezone = ZoneInfo(tz_name)
     except ZoneInfoNotFoundError as err:
         raise ConfigError(f"Unbekannte Zeitzone: {tz_name!r}") from err
+
+    yazio_web_url = _get("YAZIO_WEB_URL", "").rstrip("/")
+    yazio_web_token = _get("YAZIO_WEB_TOKEN", "")
+    if yazio_web_url and not yazio_web_token:
+        raise ConfigError("YAZIO_WEB_URL ist gesetzt, aber YAZIO_WEB_TOKEN fehlt")
+    yazio_daytime = _get("YAZIO_DAYTIME", "dinner").lower()
+    if yazio_daytime not in {"breakfast", "lunch", "dinner", "snack"}:
+        raise ConfigError(
+            "YAZIO_DAYTIME muss breakfast, lunch, dinner oder snack sein, "
+            f"ist aber {yazio_daytime!r}"
+        )
 
     return Config(
         cookidoo_email=_require("COOKIDOO_EMAIL"),
@@ -117,4 +136,8 @@ def load_config() -> Config:
         cookie_file=_get("COOKIE_FILE", "/data/cookies.json"),
         heartbeat_file=_get("HEARTBEAT_FILE", "/data/heartbeat"),
         log_level=_get("LOG_LEVEL", "INFO").upper(),
+        yazio_web_url=yazio_web_url,
+        yazio_web_token=yazio_web_token,
+        yazio_daytime=yazio_daytime,
+        yazio_portion_divisor=_get_float("YAZIO_PORTION_DIVISOR", 2.0, minimum=0.1),
     )

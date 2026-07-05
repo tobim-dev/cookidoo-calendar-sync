@@ -1,17 +1,28 @@
 from datetime import date, time, timedelta
 from zoneinfo import ZoneInfo
 
-from cookidoo_calendar_sync.planner import PlannedRecipe, plan_day, recipe_duration
+from cookidoo_calendar_sync.planner import (
+    PlannedRecipe,
+    PortionNutrition,
+    plan_day,
+    recipe_duration,
+)
 
 TZ = ZoneInfo("Europe/Berlin")
 SERVE = time(18, 0)
+
+
+def _nutrition(kcal: float = 360.0) -> PortionNutrition:
+    return PortionNutrition(
+        kcal=kcal, carb_g=40.2, protein_g=17.6, fat_g=11.0, reference="pro Portion"
+    )
 
 
 def _recipe(
     recipe_id: str = "r1",
     name: str = "Testrezept",
     seconds: int | None = 2700,
-    calories: str | None = None,
+    nutrition: PortionNutrition | None = None,
     servings: int | None = None,
 ):
     return PlannedRecipe(
@@ -19,7 +30,7 @@ def _recipe(
         name=name,
         total_time_seconds=seconds,
         url=f"https://cookidoo.de/recipes/recipe/de-DE/{recipe_id}",
-        calories=calories,
+        nutrition=nutrition,
         servings=servings,
     )
 
@@ -89,12 +100,12 @@ def test_summary_and_description():
 
 
 def test_description_includes_calories_when_available():
-    events = _plan([_recipe(calories="360 kcal pro Portion")])
+    events = _plan([_recipe(nutrition=_nutrition(kcal=359.6))])
     assert "Kalorien: 360 kcal pro Portion" in events[0].description
 
 
 def test_description_includes_servings_when_available():
-    events = _plan([_recipe(calories="360 kcal pro Portion", servings=4)])
+    events = _plan([_recipe(nutrition=_nutrition(), servings=4)])
     description = events[0].description
     assert "Portionen: 4" in description
     # Portionen stehen vor den Kalorien.
@@ -104,6 +115,13 @@ def test_description_includes_servings_when_available():
 def test_description_omits_servings_when_missing():
     events = _plan([_recipe()])
     assert "Portionen" not in events[0].description
+
+
+def test_description_respects_show_flags():
+    recipes = [_recipe(nutrition=_nutrition(), servings=4)]
+    events = _plan(recipes, show_servings=False, show_calories=False)
+    assert "Portionen" not in events[0].description
+    assert "Kalorien" not in events[0].description
 
 
 def test_custom_serve_time():

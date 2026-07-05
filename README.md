@@ -33,6 +33,10 @@ RAM) und eignet sich damit ideal für einen Unraid-Server.
   fehl (z.B. Cookidoo nicht erreichbar), wird nach 30 Minuten erneut versucht.
   Ein Docker-Healthcheck meldet den Container als `unhealthy`, wenn der letzte
   erfolgreiche Sync zu lange her ist.
+- **Yazio-Tracking (optional)**: Zusätzlich können die geplanten Gerichte als
+  Mahlzeit (Standard: Abendessen) in [yazio-web](https://github.com/tobim-dev/yazio-web)
+  eingetragen werden — mit kcal, Kohlenhydraten, Protein und Fett. Siehe
+  [Yazio-Integration](#yazio-integration-optional).
 
 ## Einrichtung
 
@@ -64,7 +68,7 @@ docker compose up -d
 ### 3. Unraid
 
 1. **Docker → Add Container**, Repository:
-   `ghcr.io/<github-user>/cookidoo-calendar-sync:latest`
+   `ghcr.io/tobim-dev/cookidoo-calendar-sync:latest`
 2. Einen Pfad mappen: Host z.B. `/mnt/user/appdata/cookidoo-calendar-sync` →
    Container `/data`. Dort die `service-account.json` ablegen.
 3. Die Umgebungsvariablen aus der Tabelle unten als „Variable" hinzufügen
@@ -100,6 +104,30 @@ Alternativ mit `RUN_ONCE=true` als kurzlebiger Container, den das Unraid-Plugin
 | `COOKIE_FILE` | | `/data/cookies.json` | Gespeicherte Cookidoo-Session |
 | `HEARTBEAT_FILE` | | `/data/heartbeat` | Zeitstempel des letzten erfolgreichen Syncs |
 | `LOG_LEVEL` | | `INFO` | `DEBUG`, `INFO`, `WARNING`, … |
+| `YAZIO_WEB_URL` | | leer | Basis-URL der yazio-web-Instanz; leer = Yazio-Sync aus |
+| `YAZIO_WEB_TOKEN` | | leer | Muss dem `API_TOKEN` von yazio-web entsprechen |
+| `YAZIO_DAYTIME` | | `dinner` | Mahlzeit: `breakfast`, `lunch`, `dinner`, `snack` |
+| `YAZIO_PORTION_DIVISOR` | | `2` | Gegessene Portionen = Rezeptportionen ÷ Divisor |
+
+## Yazio-Integration (optional)
+
+Trägt die geplanten Cookidoo-Gerichte automatisch als Mahlzeit in
+[yazio-web](https://github.com/tobim-dev/yazio-web) ein (dort landen sie als
+Schnelleinträge mit dem Zusatz „(Cookidoo)" im echten Yazio-Diary).
+
+1. In yazio-web die Env-Variable `API_TOKEN` setzen (z.B. `openssl rand -hex 32`).
+2. Hier `YAZIO_WEB_URL` (z.B. `http://192.168.1.10:8770`) und
+   `YAZIO_WEB_TOKEN` (derselbe Wert) setzen.
+
+**Getrackt werden** Kalorien, Kohlenhydrate, Protein und Fett aus den
+Cookidoo-Nährwertangaben. **Portionslogik**: Gekocht wird die volle
+Rezeptmenge, getrackt wird `Portionen ÷ YAZIO_PORTION_DIVISOR` (Standard 2 —
+bei 4 Portionen isst du 2). Die Synchronisation ist wie beim Kalender ein
+Voll-Sync über den Planungshorizont: Neue Gerichte werden eingetragen,
+geänderte ersetzt, aus dem Wochenplan entfernte auch in Yazio gelöscht —
+manuell geloggte Einträge bleiben unberührt. Rezepte ohne Nährwertangaben
+(z.B. eigene Rezepte) werden mit Warnung übersprungen; fehlt die
+Portionsangabe, wird 1 Portion getrackt.
 
 ## Entwicklung
 
@@ -123,7 +151,7 @@ cookidoo-calendar-sync
 Die GitHub-Actions-Pipeline ([.github/workflows/ci.yml](.github/workflows/ci.yml))
 lintet und testet bei jedem Push/PR. Auf `main` und bei `v*`-Tags wird
 zusätzlich ein Multi-Arch-Image (amd64/arm64) gebaut und nach
-`ghcr.io/<github-user>/cookidoo-calendar-sync` gepusht.
+`ghcr.io/tobim-dev/cookidoo-calendar-sync` gepusht.
 
 > Hinweis: Damit das Image ohne Anmeldung gepullt werden kann, das Package auf
 > GitHub unter **Packages → cookidoo-calendar-sync → Package settings** auf

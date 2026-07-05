@@ -138,6 +138,8 @@ def run_sync(cfg: Config) -> SyncStats:
                 default_minutes=cfg.default_recipe_duration_minutes,
                 round_to_minutes=cfg.round_to_minutes,
                 title_prefix=cfg.event_title_prefix,
+                show_servings=cfg.include_servings,
+                show_calories=cfg.include_calories,
             )
         )
 
@@ -161,6 +163,12 @@ def run_sync(cfg: Config) -> SyncStats:
     for event_id in to_delete:
         client.delete_event(event_id)
         log.info("Gelöscht: Event %s", event_id)
+
+    if cfg.yazio_enabled:
+        from .yazio_push import push_meal_plan
+
+        yazio_stats = asyncio.run(push_meal_plan(cfg, plan, today))
+        log.info("Yazio-Sync (%s): %s", cfg.yazio_daytime, yazio_stats)
 
     return SyncStats(
         days=len({event.start.date() for event in desired}),

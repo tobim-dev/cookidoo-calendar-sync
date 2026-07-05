@@ -18,7 +18,7 @@ from cookidoo_api import (
 )
 
 from .config import Config
-from .planner import PlannedRecipe
+from .planner import PlannedRecipe, PortionNutrition
 
 log = logging.getLogger(__name__)
 
@@ -67,14 +67,8 @@ async def fetch_meal_plan(cfg: Config, today: date) -> dict[date, list[PlannedRe
                 plan[day] = [_to_planned_recipe(recipe) for recipe in calendar_day.recipes]
             reference += timedelta(days=7)
 
-        if cfg.include_calories or cfg.include_servings:
-            await _add_recipe_details(
-                cookidoo,
-                cfg.cookie_file,
-                plan,
-                include_calories=cfg.include_calories,
-                include_servings=cfg.include_servings,
-            )
+        if cfg.include_calories or cfg.include_servings or cfg.yazio_enabled:
+            await _add_recipe_details(cookidoo, cfg.cookie_file, plan)
         return plan
 
 
@@ -103,7 +97,7 @@ async def _with_relogin[T](
 
 
 class _RecipeExtras(NamedTuple):
-    calories: str | None
+    nutrition: PortionNutrition | None
     servings: int | None
 
 
@@ -111,13 +105,10 @@ async def _add_recipe_details(
     cookidoo: Cookidoo,
     cookie_file: str,
     plan: dict[date, list[PlannedRecipe]],
-    *,
-    include_calories: bool,
-    include_servings: bool,
 ) -> None:
     """Reichert alle Rezepte des Plans um Angaben aus den Rezeptdetails an.
 
-    Kalorien und Portionen sind Zusatzinfos: Schlägt ein Detail-Abruf fehl
+    Nährwerte und Portionen sind Zusatzinfos: Schlägt ein Detail-Abruf fehl
     (z.B. bei eigenen Rezepten), läuft der Sync ohne diese Angaben weiter.
     """
     cache: dict[str, _RecipeExtras] = {}
@@ -127,13 +118,7 @@ async def _add_recipe_details(
             if recipe.id not in cache:
                 cache[recipe.id] = await _fetch_extras(cookidoo, cookie_file, recipe.id)
             extras = cache[recipe.id]
-            enriched.append(
-                replace(
-                    recipe,
-                    calories=extras.calories if include_calories else None,
-                    servings=extras.servings if include_servings else None,
-                )
-            )
+            enriched.append(replace(recipe, nutrition=extras.nutrition, servings=extras.servings))
         plan[day] = enriched
 
 
@@ -143,11 +128,9 @@ async def _fetch_extras(cookidoo: Cookidoo, cookie_file: str, recipe_id: str) ->
             cookidoo, cookie_file, lambda: cookidoo.get_recipe_details(recipe_id)
         )
     except Exception:
-        log.warning(
-            "Rezeptdetails für %s nicht ladbar, Event ohne Kalorien-/Portionsangabe", recipe_id
-        )
+        log.warning("Rezeptdetails für %s nicht ladbar, keine Nährwert-/Portionsangaben", recipe_id)
         return _RecipeExtras(None, None)
-    return _RecipeExtras(extract_calories_per_portion(details), extract_servings(details))
+    return _RecipeExtras(extract_nutrition_per_portion(details), extract_servings(details))
 
 
 def extract_servings(details) -> int | None:
@@ -160,27 +143,71 @@ def extract_servings(details) -> int | None:
     return servings if servings > 0 else None
 
 
-def extract_calories_per_portion(details) -> str | None:
-    """Sucht den kcal-Wert in den Nährwertgruppen eines Rezepts.
+# Nährwert-Untertypen, die nicht mit den Makros verwechselt werden dürfen
+# (z.B. "gesättigte Fettsäuren" enthält "fett", "davon Zucker" gehört nicht zu
+# den Kohlenhydraten, die wir tracken wollen).
+_NUTRITION_EXCLUDES = (
+    "saturated",
+    "gesättigt",
+    "gesaettigt",
+    "sugar",
+    "zucker",
+    "fiber",
+    "fibre",
+    "ballaststoff",
+    "salt",
+    "salz",
+    "sodium",
+    "natrium",
+)
+
+_KCAL_TOKENS = ("kcal",)
+_CARB_TOKENS = ("carb", "kohlenhydrat")
+_PROTEIN_TOKENS = ("protein", "eiweiss", "eiweiß")
+_FAT_TOKENS = ("fat", "fett")
+
+
+def _find_nutrition_value(recipe_nutrition, tokens: tuple[str, ...]) -> float | None:
+    for nutrition in getattr(recipe_nutrition, "nutritions", None) or []:
+        kind = f"{getattr(nutrition, 'type', '')} {getattr(nutrition, 'unittype', '')}".lower()
+        if any(exclude in kind for exclude in _NUTRITION_EXCLUDES):
+            continue
+        if not any(token in kind for token in tokens):
+            continue
+        try:
+            return float(nutrition.number)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def extract_nutrition_per_portion(details) -> PortionNutrition | None:
+    """Liest kcal und Makros (Kohlenhydrate, Protein, Fett) aus den Nährwertgruppen.
 
     Cookidoo liefert Nährwerte je Bezugsmenge (z.B. "1 Portion") als Liste von
-    Einträgen mit `type`/`unittype` (kJ, kcal, g, ...). Zurückgegeben wird z.B.
-    "360 kcal pro Portion".
+    Einträgen mit `type`/`unittype` (kJ, kcal, g, ...). Bevorzugt wird der Block
+    mit Portionsbezug; alle Makros stammen aus demselben Block.
     """
-    for group in getattr(details, "nutrition_groups", None) or []:
-        for recipe_nutrition in getattr(group, "recipe_nutritions", None) or []:
-            for nutrition in getattr(recipe_nutrition, "nutritions", None) or []:
-                kind = f"{getattr(nutrition, 'type', '')} {getattr(nutrition, 'unittype', '')}"
-                if "kcal" not in kind.lower():
-                    continue
-                try:
-                    kcal = round(float(nutrition.number))
-                except (TypeError, ValueError):
-                    continue
-                quantity = getattr(recipe_nutrition, "quantity", None) or 1
-                unit = (getattr(recipe_nutrition, "unit_notation", "") or "").strip() or "Portion"
-                reference = f"pro {unit}" if quantity == 1 else f"pro {quantity} {unit}"
-                return f"{kcal} kcal {reference}"
+    blocks = [
+        recipe_nutrition
+        for group in getattr(details, "nutrition_groups", None) or []
+        for recipe_nutrition in getattr(group, "recipe_nutritions", None) or []
+    ]
+    blocks.sort(key=lambda rn: "portion" not in str(getattr(rn, "unit_notation", "") or "").lower())
+    for block in blocks:
+        kcal = _find_nutrition_value(block, _KCAL_TOKENS)
+        if kcal is None:
+            continue
+        quantity = getattr(block, "quantity", None) or 1
+        unit = (getattr(block, "unit_notation", "") or "").strip() or "Portion"
+        return PortionNutrition(
+            kcal=kcal,
+            carb_g=_find_nutrition_value(block, _CARB_TOKENS),
+            protein_g=_find_nutrition_value(block, _PROTEIN_TOKENS),
+            fat_g=_find_nutrition_value(block, _FAT_TOKENS),
+            reference=f"pro {unit}" if quantity == 1 else f"pro {quantity} {unit}",
+            quantity=int(quantity),
+        )
     return None
 
 

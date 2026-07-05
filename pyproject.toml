@@ -11,6 +11,7 @@ license = "MIT"
 requires-python = ">=3.12"
 authors = [{ name = "Tobias Daffner" }]
 dependencies = [
+    "aiohttp>=3.9",
     "cookidoo-api>=0.17,<0.18",
     "google-api-python-client>=2.100",
     "google-auth>=2.23",
